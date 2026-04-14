@@ -1,0 +1,418 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Query Result</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+    <div class="container">
+
+        <div class="top-bar">
+            <h1>SQL Query Visualizer</h1>
+            <div class="top-actions">
+                <button type="button" class="theme-toggle" onclick="toggleTheme()">🌙 Dark Mode</button>
+                <a href="/" class="back-link">← Back</a>
+                {% if not error and columns %}
+                <a href="/export-csv" class="export-btn">Export CSV</a>
+                {% endif %}
+            </div>
+        </div>
+
+        <div class="section-card">
+            <div class="section-header-inline">
+                <h2>Executed Query</h2>
+                <form method="POST" action="/save-favorite">
+                    <input type="hidden" name="query" value="{{ query }}">
+                    <button type="submit" class="save-favorite-btn">⭐ Save Favorite</button>
+                </form>
+            </div>
+            <pre>{{ query }}</pre>
+        </div>
+
+        {% if visual_data and visual_data.nodes %}
+        <div class="section-card">
+            <h2>SVG Relationship Diagram</h2>
+            <div class="svg-wrapper">
+                <svg width="{{ visual_data.svg_width }}" height="{{ visual_data.svg_height }}" viewBox="0 0 {{ visual_data.svg_width }} {{ visual_data.svg_height }}">
+
+                    <defs>
+                        <marker id="arrowhead" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
+                            <polygon points="0 0, 10 3.5, 0 7" class="svg-arrow-head"></polygon>
+                        </marker>
+                    </defs>
+
+                    {% for edge in visual_data.edges %}
+                    <line
+                        x1="{{ edge.x1 }}"
+                        y1="{{ edge.y1 }}"
+                        x2="{{ edge.x2 }}"
+                        y2="{{ edge.y2 }}"
+                        class="svg-line"
+                        marker-end="url(#arrowhead)">
+                    </line>
+
+                    <text
+                        x="{{ (edge.x1 + edge.x2) // 2 }}"
+                        y="{{ edge.y1 - 12 }}"
+                        class="svg-label">
+                        {{ edge.join_type }}
+                    </text>
+                    {% endfor %}
+
+                    {% for node in visual_data.nodes %}
+                    <rect
+                        x="{{ node.x }}"
+                        y="{{ node.y }}"
+                        rx="14"
+                        ry="14"
+                        width="150"
+                        height="70"
+                        class="svg-node {% if node.type == 'source' %}svg-source{% else %}svg-join{% endif %}">
+                    </rect>
+
+                    <text x="{{ node.x + 16 }}" y="{{ node.y + 28 }}" class="svg-node-title">
+                        {{ node.label }}
+                    </text>
+
+                    <text x="{{ node.x + 16 }}" y="{{ node.y + 50 }}" class="svg-node-subtitle">
+                        {% if node.alias %}Alias: {{ node.alias }}{% else %}No alias{% endif %}
+                    </text>
+                    {% endfor %}
+                </svg>
+            </div>
+        </div>
+        {% endif %}
+
+        {% if parsed_data and parsed_data.validation %}
+        <div class="section-card">
+            <h2>Validation</h2>
+            {% if parsed_data.validation.is_valid %}
+                <p class="success-text">✅ Query structure looks valid and safe.</p>
+            {% else %}
+                <p class="error-text">❌ {{ parsed_data.validation.message }}</p>
+            {% endif %}
+        </div>
+        {% endif %}
+
+        {% if error %}
+        <div class="error-box">
+            <strong>Error:</strong> {{ error }}
+        </div>
+        {% endif %}
+
+        {% if explanations %}
+        <div class="section-card highlight-card">
+            <h2>Smart Query Insights</h2>
+
+            <div class="insight-top-grid">
+                <div class="metric-card">
+                    <h3>Difficulty</h3>
+                    <p class="difficulty-pill difficulty-{{ explanations.difficulty.level.lower() }}">
+                        {{ explanations.difficulty.level }}
+                    </p>
+                </div>
+
+                <div class="metric-card">
+                    <h3>Tables Used</h3>
+                    <p>{{ explanations.schema.tables|length }}</p>
+                </div>
+
+                <div class="metric-card">
+                    <h3>Warnings</h3>
+                    <p>{{ explanations.warnings|length }}</p>
+                </div>
+            </div>
+
+            <div class="explain-block">
+                <h3>What this query does</h3>
+                <p>{{ explanations.purpose }}</p>
+            </div>
+
+            {% if explanations.warnings %}
+            <div class="warning-chip-container">
+                {% for item in explanations.warnings %}
+                <span class="warning-chip">{{ item }}</span>
+                {% endfor %}
+            </div>
+            {% endif %}
+        </div>
+
+        <div class="section-card">
+            <h2>Explanation Modes</h2>
+
+            <div class="tab-bar">
+                <button type="button" class="tab-btn active" onclick="showExplanationTab('beginner', this)">Beginner</button>
+                <button type="button" class="tab-btn" onclick="showExplanationTab('technical', this)">Technical</button>
+                <button type="button" class="tab-btn" onclick="showExplanationTab('interview', this)">Interview</button>
+            </div>
+
+            <div id="tab-beginner" class="tab-content active">
+                <div class="explain-card">
+                    <h3>Beginner Explanation</h3>
+                    <p>{{ explanations.beginner }}</p>
+                </div>
+            </div>
+
+            <div id="tab-technical" class="tab-content">
+                <div class="explain-card">
+                    <h3>Technical Explanation</h3>
+                    <p>{{ explanations.technical }}</p>
+                </div>
+            </div>
+
+            <div id="tab-interview" class="tab-content">
+                <div class="explain-card">
+                    <h3>Interview Explanation</h3>
+                    <p>{{ explanations.interview }}</p>
+                </div>
+            </div>
+        </div>
+
+        <div class="section-card">
+            <h2>Schema Overview</h2>
+            {% if explanations.schema.tables %}
+            <div class="schema-grid">
+                {% for table in explanations.schema.tables %}
+                <div class="schema-card">
+                    <h3>{{ table }}</h3>
+                    <p>
+                        Alias:
+                        {% if explanations.schema.aliases.get(table) %}
+                            {{ explanations.schema.aliases.get(table) }}
+                        {% else %}
+                            None
+                        {% endif %}
+                    </p>
+                </div>
+                {% endfor %}
+            </div>
+            {% else %}
+            <p>No schema details available.</p>
+            {% endif %}
+        </div>
+
+        <div class="section-card">
+            <h2>Clause Meaning</h2>
+            {% if explanations.clauses %}
+            <div class="clause-grid">
+                {% for item in explanations.clauses %}
+                <div class="clause-card">
+                    <h3>{{ item.clause }}</h3>
+                    <p>{{ item.meaning }}</p>
+                </div>
+                {% endfor %}
+            </div>
+            {% else %}
+            <p>No clause explanation available.</p>
+            {% endif %}
+        </div>
+        {% endif %}
+
+        {% if parsed_data %}
+        <div class="section-card">
+            <h2>Query Summary</h2>
+
+            <div class="info-grid">
+                <div class="info-box">
+                    <h3>Type</h3>
+                    <p>{{ parsed_data.query_type }}</p>
+                </div>
+
+                <div class="info-box">
+                    <h3>Main Table</h3>
+                    <p>
+                        {% if parsed_data.from_table %}
+                            {{ parsed_data.from_table }}
+                            {% if parsed_data.from_alias %}
+                                ({{ parsed_data.from_alias }})
+                            {% endif %}
+                        {% else %}
+                            Not detected
+                        {% endif %}
+                    </p>
+                </div>
+
+                <div class="info-box">
+                    <h3>WHERE</h3>
+                    <p>{{ parsed_data.where_condition if parsed_data.where_condition else "No filter" }}</p>
+                </div>
+
+                <div class="info-box">
+                    <h3>Join Count</h3>
+                    <p>{{ parsed_data.joins|length }}</p>
+                </div>
+            </div>
+        </div>
+
+        <div class="section-card">
+            <h2>Selected Columns</h2>
+            {% if parsed_data.selected_columns %}
+            <div class="chip-container">
+                {% for col in parsed_data.selected_columns %}
+                <span class="chip">{{ col }}</span>
+                {% endfor %}
+            </div>
+            {% else %}
+            <p>No columns detected.</p>
+            {% endif %}
+        </div>
+
+        <div class="section-card">
+            <h2>Detected JOINs</h2>
+            {% if parsed_data.joins %}
+            <div class="join-card-grid">
+                {% for join in parsed_data.joins %}
+                <div class="join-card">
+                    <h3>{{ join.join_type }}</h3>
+                    <p><strong>Table:</strong> {{ join.table }}</p>
+                    <p><strong>Alias:</strong> {{ join.alias if join.alias else "-" }}</p>
+                    <p><strong>Condition:</strong> {{ join.condition }}</p>
+                </div>
+                {% endfor %}
+            </div>
+            {% else %}
+            <p>No JOINs detected.</p>
+            {% endif %}
+        </div>
+
+        <div class="section-card">
+            <h2>GROUP BY</h2>
+            {% if parsed_data.group_by %}
+            <div class="chip-container">
+                {% for item in parsed_data.group_by %}
+                <span class="chip">{{ item }}</span>
+                {% endfor %}
+            </div>
+            {% else %}
+            <p>No GROUP BY detected.</p>
+            {% endif %}
+        </div>
+
+        <div class="section-card">
+            <h2>HAVING</h2>
+            <p>{{ parsed_data.having_condition if parsed_data.having_condition else "No HAVING clause detected." }}</p>
+        </div>
+
+        <div class="section-card">
+            <h2>ORDER BY</h2>
+            {% if parsed_data.order_by %}
+            <div class="chip-container">
+                {% for item in parsed_data.order_by %}
+                <span class="chip">{{ item }}</span>
+                {% endfor %}
+            </div>
+            {% else %}
+            <p>No ORDER BY detected.</p>
+            {% endif %}
+        </div>
+
+        <div class="section-card">
+            <h2>SQL Execution Flow</h2>
+            {% if parsed_data.explanation_steps %}
+            <div class="flow-list">
+                {% for step in parsed_data.explanation_steps %}
+                <div class="flow-step">
+                    <div class="flow-number">{{ loop.index }}</div>
+                    <div class="flow-content">
+                        <p>{{ step }}</p>
+                    </div>
+                </div>
+                {% endfor %}
+            </div>
+            {% else %}
+            <p>No explanation generated.</p>
+            {% endif %}
+        </div>
+        {% endif %}
+
+        {% if not error and columns %}
+        <div class="section-card">
+            <div class="section-header-inline">
+                <h2>Result Table</h2>
+                <div class="pagination-info">Page {{ current_page }} of {{ total_pages }}</div>
+            </div>
+
+            <div class="table-wrapper">
+                <table>
+                    <thead>
+                        <tr>
+                            {% for col in columns %}
+                            <th>{{ col }}</th>
+                            {% endfor %}
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% if rows %}
+                            {% for row in rows %}
+                            <tr>
+                                {% for cell in row %}
+                                <td>{{ cell }}</td>
+                                {% endfor %}
+                            </tr>
+                            {% endfor %}
+                        {% else %}
+                            <tr>
+                                <td colspan="{{ columns|length }}">No rows returned.</td>
+                            </tr>
+                        {% endif %}
+                    </tbody>
+                </table>
+            </div>
+
+            {% if total_pages > 1 %}
+            <div class="pagination-controls">
+                {% if current_page > 1 %}
+                <a href="/result?page={{ current_page - 1 }}" class="page-btn">← Previous</a>
+                {% endif %}
+
+                {% for page_num in range(1, total_pages + 1) %}
+                <a href="/result?page={{ page_num }}" class="page-btn {% if page_num == current_page %}active-page{% endif %}">
+                    {{ page_num }}
+                </a>
+                {% endfor %}
+
+                {% if current_page < total_pages %}
+                <a href="/result?page={{ current_page + 1 }}" class="page-btn">Next →</a>
+                {% endif %}
+            </div>
+            {% endif %}
+        </div>
+        {% endif %}
+
+        {% if favorites %}
+        <div class="section-card">
+            <h2>Favorite Queries</h2>
+            <div class="history-list">
+                {% for item in favorites %}
+                <form method="POST" action="/use-favorite">
+                    <input type="hidden" name="query" value="{{ item }}">
+                    <button type="submit" class="favorite-query-btn">
+                        <pre>{{ item }}</pre>
+                    </button>
+                </form>
+                {% endfor %}
+            </div>
+        </div>
+        {% endif %}
+
+        {% if history %}
+        <div class="section-card">
+            <h2>Recent Queries</h2>
+            <div class="history-list">
+                {% for item in history %}
+                <div class="history-item">
+                    <pre>{{ item }}</pre>
+                </div>
+                {% endfor %}
+            </div>
+        </div>
+        {% endif %}
+
+    </div>
+
+    <script src="{{ url_for('static', filename='js/main.js') }}"></script>
+</body>
+</html>
+```
